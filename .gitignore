@@ -1,0 +1,16 @@
+*
+
+!src/
+!src/**
+
+!.mvn/
+!.mvn/**
+
+!.gitignore
+!.gitattributes
+!mvnw
+!mvnw.cmd
+!pom.xml
+!README.md
+!CLAUDE.md
+!fnox.toml
