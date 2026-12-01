@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-Spring WebAPIの最終課題です。題材は「期限付き共有リンク API」で、ログインしたユーザーがファイルやメモを預け、有効期限・閲覧回数の上限つきの共有リンクを発行できます。リンクを知っている人はログインなしで中身を見られます。
+Spring WebAPIの最終課題です。題材は「期限付き共有リンク API」で、ログインしたユーザーがファイルやメモを預け、有効期限・閲覧回数の上限つきの共有リンクを発行できます。1つのリンクには、複数のメモとファイルをまとめられます。リンクを知っている人はログインなしで中身を見られます。
 
 設計書と実装計画は、作者の PC の `docs/` にだけあります（git では追跡しません）。
 
@@ -11,11 +11,15 @@ Spring WebAPIの最終課題です。題材は「期限付き共有リンク API
 
 Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
-- 主な依存: Spring Web MVC、Spring Security、MyBatis、PostgreSQL ドライバ、jjwt。テストは H2（PostgreSQL 互換モード）で動かします
+- 主な依存: MyBatis、PostgreSQL ドライバ、Lombok、devtools。テストは H2（PostgreSQL 互換モード）で動かします
+- Spring Web MVC、Spring Security、jjwt は使う予定ですが、まだ有効になっていません。`pom.xml` では Spring Security と jjwt がコメントアウトされていて、Web MVC は未追加です
 - 画面は `src/main/resources/static/` の HTML と JavaScript で作り、API を呼びます。API は画面からだけでなく、curl や Postman から単体で使えるようにします
 - 認証は JWT です。発行と検証は自作のフィルターで行い、OAuth2 Resource Server は使いません。Spring Security は、パスワードのハッシュ化、ログイン時のパスワード照合（`AuthenticationManager` と `UserDetailsService`）、フィルターチェーンの土台に使います
 - テーブルは `src/main/resources/schema.sql` に書き、起動時に作ります（`spring.sql.init.mode=always`、`CREATE TABLE IF NOT EXISTS`）
 - デプロイ先は Heroku です。dyno のディスクは再起動で消えるので、ファイルはディスクに保存しません
+- テーブルは `users`、`memos`、`files`、`share_links` と、リンクに含めるメモ・ファイルを持つ中間テーブル `share_link_memos`、`share_link_files` です。`memos`・`files`・`share_links` は持ち主の `owner_id` を持ちます（中身がすべて削除されたリンクでも、持ち主がわかるようにするためです）。閲覧回数と上限は、リンク全体で数えます
+- ファイル本体は Backblaze B2 に置き、DB の `files` にはファイルの情報と `storage_key` だけを持ちます
+- リンクを受け取った人は、中身を ZIP で一括して受け取ります。閲覧回数は ZIP を1回受け取るごとに 1 増え、中身の名前の一覧を見るだけでは増えません。発行したリンクの中身は後から追加・削除できません（メモやファイル自体を削除すると、リンクからも消えます）。中身が 0 件になったリンクは 404 です
 
 ## 作業の分担（必ず守る）
 
@@ -33,17 +37,17 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
 - 呼び出しは controller → service → repository → mapper の一方向で、層を飛ばしません。service から別の service は呼ばず、必要な repository を直接持ちます
 - 各層は、ひとつ下の層だけを `private final` のフィールドに持ち、コンストラクタで受け取ります。どの部品を使っているかがコードを見て一目でわかるように、コンストラクタは手で書きます。`@RequiredArgsConstructor` やフィールドへの `@Autowired` は使いません
-- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、共有トークンの生成・ハッシュ、共有リンクの期限判定に使う `Clock`）は `security` や `config` に置き、必要なクラスがコンストラクタで受け取ります
+- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、共有トークンの生成・ハッシュ、共有リンクの期限判定に使う `Clock`、B2 に接続する `S3Client`）は `security` や `config` に置き、必要なクラスがコンストラクタで受け取ります
 
 ### mapper・repository・service
 
 - `mapper` には `@Mapper` を付けたインターフェースを置きます。SQL は XML ファイルではなく、メソッドに `@Select`、`@Insert`、`@Update`、`@Delete` で書きます。`map-underscore-to-camel-case=true` で、`snake_case` のカラムを `camelCase` のフィールドに対応させます
-- `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します
+- `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します。ファイル本体の保存は例外で、`FileStorageRepository` インターフェースの実装 `B2FileStorageRepository` が `S3Client` で B2 を操作します
 - `@Transactional` は service のメソッドに付けますが、そのメソッドで SQL を2件以上発行する場合だけにします（ループで同じ SQL を何度も発行する場合も含みます）。SQL が1件だけのメソッドには付けません
 
 ### controller
 
-- `@RestController` のクラスには、必ず `/api` で始まるパスの `@RequestMapping` を付けます（例: `@RequestMapping("/api/items")`）
+- `@RestController` のクラスには、必ず `/api` で始まるパスの `@RequestMapping` を付けます（例: `@RequestMapping("/api/memos")`）
 - メソッドは `ResponseEntity` を返し、ステータスコードを明示します（例: `ResponseEntity.ok(...)`、`ResponseEntity.status(HttpStatus.CREATED).body(...)`、`ResponseEntity.noContent().build()`）。「見つからない」などのエラーは controller で返さず、service が例外を投げ、ハンドラが返します
 - 取得は `@GetMapping`、作成は `@PostMapping`、更新は `@PutMapping`、削除は `@DeleteMapping` を使います。共有リンクの無効化は、SQL は `@Update` ですが、エンドポイントは `@DeleteMapping` にします
 - ログイン中のユーザーは `@AuthenticationPrincipal AuthUser currentUser` で受け取り、service には `currentUser.getId()` を渡します。ユーザー ID をリクエストの本文やパスから受け取りません
@@ -51,7 +55,7 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 ### 認証
 
 - ログイン中のユーザーは、JWT のユーザー名をもとに DB から特定します
-- JWT は `subject`（ユーザー名）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。ユーザー名は `users` テーブルで unique なので、これでユーザーがひとつに決まります
+- JWT は `subject`（ユーザー名）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。ユーザー名（`users.name`）は unique なので、これでユーザーがひとつに決まります。パスワードのハッシュは `users.password` に保存します
 - JWT の作成、データの取り出し、検証、秘密鍵の生成（`JWT_SECRET` の Base64 デコード）は、すべて `security` パッケージの `JwtService` で行います。名前は Service ですが、`AuthService` から呼ぶため `service` パッケージには置きません（service から service を呼ばない決まりのため）
 - ログインは `AuthService` が `AuthenticationManager.authenticate` を呼び、成功したら `JwtService.generateToken` でトークンを返します。パスワードが違う・ユーザーがいない場合は `BadCredentialsException` が出て、ハンドラが 401 を返します
 - `JwtAuthenticationFilter` が `JwtService.getUsernameFromToken` でユーザー名を取り出し、`UserDetailsService.loadUserByUsername` で `users` テーブルから該当ユーザーを引き、`JwtService.validateToken` で確かめてから `SecurityContextHolder` に入れます
@@ -87,16 +91,19 @@ Maven Wrapper を使います。PowerShell では `.\mvnw.cmd` です。
 .\mvnw.cmd package                         # 実行可能 JAR を target/ に生成
 ```
 
-テストは H2 で動くので、PostgreSQL や環境変数は要りません。アプリの起動には、PostgreSQL と「秘密情報」に挙げた環境変数が必要です。
+テストは H2 で動くので、PostgreSQL や環境変数は要りません（設定は `src/test/resources/application.properties`）。アプリの起動には、PostgreSQL と「秘密情報」に挙げた環境変数が必要です。
 
 lint やフォーマッタの設定はありません。
 
 ## 秘密情報
 
-- DB の接続先は環境変数で渡します（`DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USERNAME`、`DATABASE_PASSWORD`）。`fnox.toml` がこれらを Bitwarden の `PostgreSQL_Login` から取り出します
-- JWT の署名鍵は環境変数 `JWT_SECRET` で渡します。値はランダムな 32 バイト以上を Base64 にした文字列で、アプリはこれをデコードして HS256 の鍵にします
+- DB の接続先は環境変数で渡します（`DATABASE_HOST`、`DATABASE_PORT`、`DATABASE_NAME`、`DATABASE_USERNAME`、`DATABASE_PASSWORD`）
+- JWT の署名鍵は環境変数 `JWT_SECRET`（プロパティ名は `jwt.secret`）で渡します。値はランダムな 32 バイト以上を Base64 にした文字列で、アプリはこれをデコードして HS256 の鍵にします
+- JWT の有効期間は環境変数 `JWT_EXPIRATION`（プロパティ名は `jwt.expiration`、ミリ秒）で渡します
+- これらの環境変数の値は、age で暗号化して `fnox.toml` に入れています
+- B2 の接続情報は環境変数 `B2_ENDPOINT`、`B2_REGION`、`B2_BUCKET`、`B2_KEY_ID`、`B2_APPLICATION_KEY` で渡す予定です（`application.properties` と `fnox.toml` には、まだありません）
 - `application.properties` に秘密情報を直接書きません
-- Heroku では、Java ビルドパックが渡す `JDBC_DATABASE_URL`、`JDBC_DATABASE_USERNAME`、`JDBC_DATABASE_PASSWORD` を優先して使います
+- Heroku では、Java ビルドパックが渡す `JDBC_DATABASE_URL`、`JDBC_DATABASE_USERNAME`、`JDBC_DATABASE_PASSWORD` を優先して使います（`application.properties` は未対応です）
 
 ## 注意点
 
