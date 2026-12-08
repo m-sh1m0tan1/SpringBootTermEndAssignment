@@ -41,7 +41,7 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 ### mapper・repository・service
 
 - `mapper` には `@Mapper` を付けたインターフェースを置きます。SQL は XML ファイルではなく、メソッドに `@Select`、`@Insert`、`@Update`、`@Delete` で書きます。`map-underscore-to-camel-case=true` で、`snake_case` のカラムを `camelCase` のフィールドに対応させます
-- `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します。ファイル本体の保存は例外で、`FileStorageRepository` インターフェースの実装 `B2FileStorageRepository` が `S3Client` で B2 を操作します
+- `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します。ファイル本体の保存は例外で、`FileStorageRepository` が mapper の代わりに `S3Client` で B2 を操作します。インターフェースは作らず、テストでは `@MockitoBean` で差し替えます
 - `@Transactional` は service のメソッドに付けますが、そのメソッドで SQL を2件以上発行する場合だけにします（ループで同じ SQL を何度も発行する場合も含みます）。SQL が1件だけのメソッドには付けません
 
 ### controller

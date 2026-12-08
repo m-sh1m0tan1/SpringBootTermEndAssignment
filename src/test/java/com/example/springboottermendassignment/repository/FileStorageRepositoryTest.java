@@ -24,7 +24,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 @ExtendWith(MockitoExtension.class)
-class B2FileStorageRepositoryTest {
+class FileStorageRepositoryTest {
 
     private static final String BUCKET = "test-bucket";
 
@@ -35,7 +35,7 @@ class B2FileStorageRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        repository = new B2FileStorageRepository(s3Client, BUCKET);
+        repository = new FileStorageRepository(s3Client, BUCKET);
     }
 
     @Test
