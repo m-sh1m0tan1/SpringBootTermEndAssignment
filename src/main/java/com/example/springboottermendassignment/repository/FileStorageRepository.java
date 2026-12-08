@@ -15,7 +15,7 @@ public class FileStorageRepository {
     private final S3Client s3Client;
     private final String bucketName;
 
-    public FileStorageRepository(S3Client s3Client, @Value("b2.bucket") String bucketName) {
+    public FileStorageRepository(S3Client s3Client, @Value("${b2.bucket}") String bucketName) {
         this.s3Client = s3Client;
         this.bucketName = bucketName;
     }
@@ -31,13 +31,13 @@ public class FileStorageRepository {
 
     public byte[] load(String key) {
         GetObjectRequest request = GetObjectRequest.builder()
-        .bucket(bucketName).key(key).build();
+            .bucket(bucketName).key(key).build();
         return s3Client.getObjectAsBytes(request).asByteArray();
     }
 
     public void delete(String key) {
         DeleteObjectRequest request = DeleteObjectRequest.builder()
-        .bucket(bucketName).key(key).build();
+            .bucket(bucketName).key(key).build();
         s3Client.deleteObject(request);
     }
 
