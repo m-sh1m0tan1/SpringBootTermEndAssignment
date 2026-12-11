@@ -114,7 +114,11 @@ class RegisterTest {
                 Arguments.of("名前が 33 文字", "alice@example.com", "あ".repeat(33), "password123"),
                 Arguments.of("パスワードが空", "alice@example.com", "アリス", ""),
                 Arguments.of("パスワードが 7 文字", "alice@example.com", "アリス", "a".repeat(7)),
-                Arguments.of("パスワードが 73 文字", "alice@example.com", "アリス", "a".repeat(73)));
+                Arguments.of("パスワードが 73 文字", "alice@example.com", "アリス", "a".repeat(73)),
+                Arguments.of("パスワードに日本語を含む", "alice@example.com", "アリス", "passwordあ"),
+                Arguments.of("パスワードに全角英数字を含む", "alice@example.com", "アリス", "password１"),
+                Arguments.of("パスワードに記号を含む", "alice@example.com", "アリス", "password!"),
+                Arguments.of("パスワードに空白を含む", "alice@example.com", "アリス", "pass word1"));
     }
 
     @ParameterizedTest(name = "{0} は 400")
@@ -132,6 +136,7 @@ class RegisterTest {
                 Arguments.of("名前が 32 文字", "name32@example.com", "あ".repeat(32), "password123"),
                 Arguments.of("パスワードが 8 文字", "pass8@example.com", "アリス", "a".repeat(8)),
                 Arguments.of("パスワードが 72 文字", "pass72@example.com", "アリス", "a".repeat(72)),
+                Arguments.of("パスワードに大文字・小文字・数字を含む", "passmix@example.com", "アリス", "Password123"),
                 Arguments.of("メールアドレスが 254 文字", mailOfLength(254), "アリス", "password123"));
     }
 
