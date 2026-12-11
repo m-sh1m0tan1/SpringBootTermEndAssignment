@@ -42,6 +42,7 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
 - `mapper` には `@Mapper` を付けたインターフェースを置きます。SQL は XML ファイルではなく、メソッドに `@Select`、`@Insert`、`@Update`、`@Delete` で書きます。`map-underscore-to-camel-case=true` で、`snake_case` のカラムを `camelCase` のフィールドに対応させます
 - `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します。ファイル本体の保存は例外で、`FileStorageRepository` が mapper の代わりに `S3Client` で B2 を操作します。インターフェースは作らず、テストでは `@MockitoBean` で差し替えます
+- mapper と repository のメソッド名は、「動詞 + 対象 + 条件」の順にします。動詞は `insert`・`select`・`update`・`delete` のどれかです（例: `insertUser`、`selectUserByMail`、`selectMemoByIdAndOwnerId`、`updateShareLinkRevokedByIdAndOwnerId`、`deleteFileByIdAndOwnerId`）。一覧（`List`）を返すメソッドは対象を複数形にします（例: `selectMemosByOwnerId`）。`selectExists〇〇By…` は `boolean` を返します（例: `selectExistsUserByMail`）。service・controller などのメソッド名と、DB ではなく B2 を操作する `FileStorageRepository`（`save`・`load`・`delete`）は、この決まりの対象外です
 - `@Transactional` は service のメソッドに付けますが、そのメソッドで SQL を2件以上発行する場合だけにします（ループで同じ SQL を何度も発行する場合も含みます）。SQL が1件だけのメソッドには付けません
 
 ### controller
@@ -49,17 +50,17 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 - `@RestController` のクラスには、必ず `/api` で始まるパスの `@RequestMapping` を付けます（例: `@RequestMapping("/api/memos")`）
 - メソッドは `ResponseEntity` を返し、ステータスコードを明示します（例: `ResponseEntity.ok(...)`、`ResponseEntity.status(HttpStatus.CREATED).body(...)`、`ResponseEntity.noContent().build()`）。「見つからない」などのエラーは controller で返さず、service が例外を投げ、ハンドラが返します
 - 取得は `@GetMapping`、作成は `@PostMapping`、更新は `@PutMapping`、削除は `@DeleteMapping` を使います。共有リンクの無効化は、SQL は `@Update` ですが、エンドポイントは `@DeleteMapping` にします
-- ログイン中のユーザーは `@AuthenticationPrincipal AuthUser currentUser` で受け取り、service には `currentUser.getId()` を渡します。ユーザー ID をリクエストの本文やパスから受け取りません
+- ログイン中のユーザーは `@AuthenticationPrincipal CustomUserDetails currentUser` で受け取り、service には `currentUser.getId()` を渡します。ユーザー ID をリクエストの本文やパスから受け取りません
 
 ### 認証
 
-- ログイン中のユーザーは、JWT のユーザー名をもとに DB から特定します
-- JWT は `subject`（ユーザー名）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。ユーザー名（`users.name`）は unique なので、これでユーザーがひとつに決まります。パスワードのハッシュは `users.password` に保存します
+- ログイン中のユーザーは、JWT のメールアドレスをもとに DB から特定します
+- JWT は `subject`（メールアドレス）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。メールアドレス（`users.mail`）は unique なので、これでユーザーがひとつに決まります。表示名（`users.name`）は 32 文字以内の自由な文字列で、重複してもかまいません（共有リンクを受け取る人に「誰から共有されたか」として見せます）。メールアドレスは前後の空白を除き、小文字にそろえてから、チェック・保存・ログインに使います。パスワードのハッシュは `users.password` に保存します。`JwtService.getUsernameFromToken` や `loadUserByUsername` などのメソッド名は、Spring Security の username（ログイン ID）の意味で、メールアドレスを扱います
 - JWT の作成、データの取り出し、検証、秘密鍵の生成（`JWT_SECRET` の Base64 デコード）は、すべて `security` パッケージの `JwtService` で行います。名前は Service ですが、`AuthService` から呼ぶため `service` パッケージには置きません（service から service を呼ばない決まりのため）
 - ログインは `AuthService` が `AuthenticationManager.authenticate` を呼び、成功したら `JwtService.generateToken` でトークンを返します。パスワードが違う・ユーザーがいない場合は `BadCredentialsException` が出て、ハンドラが 401 を返します
-- `JwtAuthenticationFilter` が `JwtService.getUsernameFromToken` でユーザー名を取り出し、`UserDetailsService.loadUserByUsername` で `users` テーブルから該当ユーザーを引き、`JwtService.validateToken` で確かめてから `SecurityContextHolder` に入れます
+- `JwtAuthenticationFilter` が `JwtService.getUsernameFromToken` でメールアドレスを取り出し、`UserDetailsService.loadUserByUsername` で `users` テーブルから該当ユーザーを引き、`JwtService.validateToken` で確かめてから `SecurityContextHolder` に入れます
 - フィルターは `DispatcherServlet` より手前で動くので、フィルターで出た例外は `@RestControllerAdvice` のハンドラに届きません。フィルターでは `JwtException`・`IllegalArgumentException`・`UsernameNotFoundException` を catch し、認証を入れずに次へ渡します。認証が必要な API なら Spring Security が 401 を返します
-- ログイン中のユーザーは、`UserDetails` を実装した `AuthUser`（ID を持つ）です。持ち主のチェックはこの ID で行います
+- ログイン中のユーザーは、`UserDetails` を実装した `CustomUserDetails`（ID を持つ）です。持ち主のチェックはこの ID で行います
 
 ### dto・entity
 
