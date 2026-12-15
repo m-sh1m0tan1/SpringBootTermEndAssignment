@@ -45,13 +45,20 @@ public class AuthenticationService {
 
         String mail = request.getMail().trim().toLowerCase(Locale.ROOT);
 
-        if (!EmailValidator.getInstance().isValid(request.getMail())) {
+        if (!EmailValidator.getInstance().isValid(mail)
+            || mail.length() > 254
+        ) {
             throw new InvalidInputException("メールアドレスの値が不正です");
+        }
+
+        if (!request.getPlainPassword().matches("[a-zA-Z0-9]{8,72}")) {
+            throw new InvalidInputException("パスワードの値が不正です");
         }
 
         if (userRepository.selectExistsUserByMail(mail)) {
             throw new DuplicateMailException("メールアドレスが重複しています");
         }
+
         String hashedPassword = passwordEncoder.encode(request.getPlainPassword()); // パスワード平文をハッシュする
         String name = request.getName();
         User user = new User();
