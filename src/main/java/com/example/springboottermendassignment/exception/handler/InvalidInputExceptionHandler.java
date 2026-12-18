@@ -11,6 +11,6 @@ public class InvalidInputExceptionHandler {
 
     @ExceptionHandler(InvalidInputException.class)
     public ResponseEntity<String> handleInvalidInputException(InvalidInputException e) {
-        return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST); // 502
+        return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST); // 400
     }
 }
