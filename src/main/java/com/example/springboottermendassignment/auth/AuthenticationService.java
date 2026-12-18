@@ -1,5 +1,7 @@
 package com.example.springboottermendassignment.auth;
 
+import com.example.springboottermendassignment.dto.LoginRequest;
+import com.example.springboottermendassignment.dto.LoginResponse;
 import com.example.springboottermendassignment.dto.RegisterRequest;
 import com.example.springboottermendassignment.dto.RegisterResponse;
 import com.example.springboottermendassignment.entity.User;
@@ -7,6 +9,8 @@ import com.example.springboottermendassignment.exception.DuplicateMailException;
 import com.example.springboottermendassignment.exception.InvalidInputException;
 import com.example.springboottermendassignment.repository.UserRepository;
 import org.apache.commons.validator.routines.EmailValidator;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +21,14 @@ import java.util.Locale;
 public class AuthenticationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuthenticationManager authenticationManager;
+    private final JwtService jwtService;
 
-    public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthenticationManager authenticationManager, JwtService jwtService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.authenticationManager = authenticationManager;
+        this.jwtService = jwtService;
     }
 
     @Transactional
@@ -71,6 +79,32 @@ public class AuthenticationService {
         response.setId(user.getId());
         response.setMail(mail);
         response.setName(name);
+        return response;
+    }
+
+    public LoginResponse login(LoginRequest request) {
+        if (request == null) {
+            throw new InvalidInputException("リクエストがありません");
+        }
+
+        String plainMail = request.getMail();
+        if (plainMail == null || plainMail.isBlank()) {
+            throw new InvalidInputException("メールアドレスを入力してください");
+        }
+
+        if (request.getPlainPassword() == null || request.getPlainPassword().isBlank()) {
+            throw new InvalidInputException("パスワードを入力してください");
+        }
+
+        String normalizedMail = plainMail.trim().toLowerCase(Locale.ROOT);
+        if (!EmailValidator.getInstance().isValid(normalizedMail)) {
+            throw new InvalidInputException("正しい形式でメールアドレスを入力してください");
+        }
+        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(normalizedMail, request.getPlainPassword()));
+
+        String token = jwtService.generateToken(normalizedMail);
+        LoginResponse response = new LoginResponse();
+        response.setToken(token);
         return response;
     }
 }

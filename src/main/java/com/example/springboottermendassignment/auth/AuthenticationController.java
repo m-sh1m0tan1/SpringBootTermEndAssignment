@@ -1,5 +1,7 @@
 package com.example.springboottermendassignment.auth;
 
+import com.example.springboottermendassignment.dto.LoginRequest;
+import com.example.springboottermendassignment.dto.LoginResponse;
 import com.example.springboottermendassignment.dto.RegisterRequest;
 import com.example.springboottermendassignment.dto.RegisterResponse;
 import org.springframework.http.HttpStatus;
@@ -22,5 +24,11 @@ public class AuthenticationController {
     public ResponseEntity<RegisterResponse> register(@RequestBody  RegisterRequest request) {
         RegisterResponse response = authenticationService.register(request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
+        LoginResponse response = authenticationService.login(request);
+        return new ResponseEntity<>(response, HttpStatus.OK);
     }
 }
