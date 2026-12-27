@@ -1,4 +1,4 @@
-package com.example.springboottermendassignment.security;
+package com.example.springboottermendassignment.auth;
 
 import com.example.springboottermendassignment.entity.User;
 import org.jspecify.annotations.Nullable;

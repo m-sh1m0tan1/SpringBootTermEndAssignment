@@ -30,13 +30,13 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
 ### パッケージ
 
-`com.example.springboottermendassignment` の下に、層ごとのパッケージを置きます: `controller`、`service`、`repository`、`mapper`、`entity`、`dto`、`security`、`config`、`exception`（`exception/handler`）。
+`com.example.springboottermendassignment` の下に、層ごとのパッケージを置きます: `controller`、`service`、`repository`、`mapper`、`entity`、`dto`、`security`、`config`、`exception`（`exception/handler`）。例外として、認証に使うクラスは、controller や service も含めて、基本的に `auth` に置きます（例: `AuthenticationController`、`AuthenticationService`、`JwtService`、`CustomUserDetails`）。`security` には、アプリ全体のアクセス制御を設定する `SecurityConfig` を置きます。
 
 ### 層と DI
 
 - 呼び出しは controller → service → repository → mapper の一方向で、層を飛ばしません。service から別の service は呼ばず、必要な repository を直接持ちます
 - 各層は、ひとつ下の層だけを `private final` のフィールドに持ち、コンストラクタで受け取ります。どの部品を使っているかがコードを見て一目でわかるように、コンストラクタは手で書きます。`@RequiredArgsConstructor` やフィールドへの `@Autowired` は使いません
-- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、共有トークンの生成・ハッシュ、共有リンクの期限判定に使う `Clock`、B2 に接続する `S3Client`）は `security` や `config` に置き、必要なクラスがコンストラクタで受け取ります
+- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、共有トークンの生成・ハッシュ、共有リンクの期限判定に使う `Clock`、B2 に接続する `S3Client`）は `auth`、`security`、`config` のどれかに置き、必要なクラスがコンストラクタで受け取ります
 
 ### mapper・repository・service
 
@@ -55,10 +55,10 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 ### 認証
 
 - ログイン中のユーザーは、JWT のメールアドレスをもとに DB から特定します
-- JWT は `subject`（メールアドレス）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。メールアドレス（`users.mail`）は unique なので、これでユーザーがひとつに決まります。表示名（`users.name`）は 32 文字以内の自由な文字列で、重複してもかまいません（共有リンクを受け取る人に「誰から共有されたか」として見せます）。メールアドレスは前後の空白を除き、小文字にそろえてから、チェック・保存・ログインに使います。パスワードのハッシュは `users.password` に保存します。`JwtService.getUsernameFromToken` や `loadUserByUsername` などのメソッド名は、Spring Security の username（ログイン ID）の意味で、メールアドレスを扱います
-- JWT の作成、データの取り出し、検証、秘密鍵の生成（`JWT_SECRET` の Base64 デコード）は、すべて `security` パッケージの `JwtService` で行います。名前は Service ですが、`AuthService` から呼ぶため `service` パッケージには置きません（service から service を呼ばない決まりのため）
-- ログインは `AuthService` が `AuthenticationManager.authenticate` を呼び、成功したら `JwtService.generateToken` でトークンを返します。パスワードが違う・ユーザーがいない場合は `BadCredentialsException` が出て、ハンドラが 401 を返します
-- `JwtAuthenticationFilter` が `JwtService.getUsernameFromToken` でメールアドレスを取り出し、`UserDetailsService.loadUserByUsername` で `users` テーブルから該当ユーザーを引き、`JwtService.validateToken` で確かめてから `SecurityContextHolder` に入れます
+- JWT は `subject`（メールアドレス）、`issuedAt`、`expiration` だけを持ち、HS256 で署名します。メールアドレス（`users.mail`）は unique なので、これでユーザーがひとつに決まります。表示名（`users.name`）は 32 文字以内の自由な文字列で、重複してもかまいません（共有リンクを受け取る人に「誰から共有されたか」として見せます）。メールアドレスは前後の空白を除き、小文字にそろえてから、チェック・保存・ログインに使います。パスワードのハッシュは `users.password` に保存します。`loadUserByUsername` や `getUsername` は Spring Security が決めたメソッド名で、username（ログイン ID）としてメールアドレスを扱います
+- JWT の作成、データの取り出し、検証、秘密鍵の生成（`JWT_SECRET` の Base64 デコード）は、すべて `auth` パッケージの `JwtService` で行います。名前は Service ですが、層としての service ではなく部品として扱うので、`AuthenticationService` から呼んでかまいません（service から service を呼ばない決まりの対象外です）
+- ログインは `AuthenticationService` が `AuthenticationManager.authenticate` を呼び、成功したら `JwtService.generateToken` でトークンを返します。パスワードが違う・ユーザーがいない場合は `BadCredentialsException` が出て、ハンドラが 401 を返します
+- `JwtAuthenticationFilter` が `JwtService.getMailFromToken` でメールアドレスを取り出し、`UserDetailsService.loadUserByUsername` で `users` テーブルから該当ユーザーを引き、`JwtService.isValidToken` で確かめてから `SecurityContextHolder` に入れます
 - フィルターは `DispatcherServlet` より手前で動くので、フィルターで出た例外は `@RestControllerAdvice` のハンドラに届きません。フィルターでは `JwtException`・`IllegalArgumentException`・`UsernameNotFoundException` を catch し、認証を入れずに次へ渡します。認証が必要な API なら Spring Security が 401 を返します
 - ログイン中のユーザーは、`UserDetails` を実装した `CustomUserDetails`（ID を持つ）です。持ち主のチェックはこの ID で行います
 
@@ -74,8 +74,9 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 ### 例外処理
 
 - service は、入力エラー（400）、見つからない（404）、重複（409）、期限切れなどで使えない（410）を、独自の例外（`exception` パッケージ）で投げます。ログイン失敗（401）は、Spring Security の `BadCredentialsException` をそのままハンドラで受けます
+- 独自の例外は、「何が、どうなったのか」がわかる名前にします（例: `MemoNotFoundException`、`DuplicateMailException`）。`NotFoundException` のように、対象がわからない名前は使いません。ハンドラの名前は「例外名 + `Handler`」です（例: `MemoNotFoundExceptionHandler`）
 - 他人のデータへのアクセスは「見つからない」（404）として扱います。データが存在することを知られないためです
-- ハンドラは `exception/handler` に置き、例外ごとに別のクラスにします（例: `NotFoundApiExceptionHandler`）。1つのクラスは、1つの例外だけを受け持ちます
+- ハンドラは `exception/handler` に置き、例外ごとに別のクラスにします。1つのクラスは、1つの例外だけを受け持ちます
 - ハンドラは `@RestControllerAdvice` で受け、`new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND)` のように、文言の文字列とステータスコードを返します。アップロードサイズ超過（`MaxUploadSizeExceededException`）は 413 です
 - `Exception` をまとめて受け取る処理は書きません。予期しないエラーは Spring Boot の標準の動きに任せます
 

@@ -104,9 +104,93 @@ class MemoTest {
     }
 
     @Test
-    @DisplayName("タイトルが空白だけなら 400 と、理由の文言を返す")
-    void blankTitleReturns400() throws Exception {
+    @DisplayName("タイトルが空白だけなら「無題」として保存する")
+    void blankTitleIsSavedAsUntitled() throws Exception {
         createMemo(aliceToken, "{\"title\":\"   \",\"text\":\"本文\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("無題"));
+    }
+
+    @Test
+    @DisplayName("タイトルの項目が無ければ「無題」として保存する")
+    void missingTitleIsSavedAsUntitled() throws Exception {
+        createMemo(aliceToken, "{\"text\":\"本文\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("無題"));
+    }
+
+    @Test
+    @DisplayName("タイトルは 100 文字ちょうどなら作れる")
+    void title100CharsIsAccepted() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"" + "あ".repeat(100) + "\",\"text\":\"本文\"}")
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("タイトルが 101 文字なら 400 と、理由の文言を返す")
+    void title101CharsReturns400() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"" + "あ".repeat(101) + "\",\"text\":\"本文\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(emptyString())));
+    }
+
+    @Test
+    @DisplayName("本文の項目が無くても、タイトルがあれば空の本文で保存する")
+    void missingTextIsSavedAsEmpty() throws Exception {
+        String body = createMemo(aliceToken, "{\"title\":\"買い物\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("買い物"))
+                .andReturn().getResponse().getContentAsString();
+        Integer id = JsonPath.read(body, "$.id");
+
+        getWithToken("/api/memos/" + id + "/content", aliceToken)
+                .andExpect(status().isOk())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    @DisplayName("タイトルも本文も項目が無ければ 400 と、理由の文言を返す")
+    void missingTitleAndTextReturns400() throws Exception {
+        createMemo(aliceToken, "{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(emptyString())));
+    }
+
+    @Test
+    @DisplayName("タイトルが空白だけで本文の項目が無ければ 400 と、理由の文言を返す")
+    void blankTitleAndMissingTextReturns400() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"   \"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(emptyString())));
+    }
+
+    @Test
+    @DisplayName("タイトルの項目が無く本文が空白だけなら 400 と、理由の文言を返す")
+    void missingTitleAndBlankTextReturns400() throws Exception {
+        createMemo(aliceToken, "{\"text\":\"   \"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(emptyString())));
+    }
+
+    @Test
+    @DisplayName("タイトルも本文も空白だけなら 400 と、理由の文言を返す")
+    void blankTitleAndTextReturns400() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"   \",\"text\":\"   \"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(emptyString())));
+    }
+
+    @Test
+    @DisplayName("本文は 10000 文字ちょうどなら作れる")
+    void text10000CharsIsAccepted() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"買い物\",\"text\":\"" + "あ".repeat(10000) + "\"}")
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("本文が 10001 文字なら 400 と、理由の文言を返す")
+    void text10001CharsReturns400() throws Exception {
+        createMemo(aliceToken, "{\"title\":\"買い物\",\"text\":\"" + "あ".repeat(10001) + "\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(not(emptyString())));
     }
