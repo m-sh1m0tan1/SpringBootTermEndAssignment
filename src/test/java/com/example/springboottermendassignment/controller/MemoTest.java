@@ -70,7 +70,7 @@ class MemoTest {
     }
 
     @Test
-    @DisplayName("メモを作ると 201 で ID とタイトルを返し、その ID で取得できる（本文はレスポンスに含めない）")
+    @DisplayName("メモを作ると 201 で ID とタイトルを返し、その ID で本文も取得できる（作成のレスポンスに本文は含めない）")
     void createAndGetMemo() throws Exception {
         createMemo(aliceToken, "{\"title\":\"買い物\",\"text\":\"牛乳と卵\"}")
                 .andExpect(status().isCreated())
@@ -86,21 +86,9 @@ class MemoTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.title").value("Wi-Fi"))
+                .andExpect(jsonPath("$.text").value("パスワードは abc123"))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
-                .andExpect(jsonPath("$.text").doesNotExist())
                 .andExpect(jsonPath("$.memoText").doesNotExist());
-    }
-
-    @Test
-    @DisplayName("本文は /content から text/plain（UTF-8）で取得できる")
-    void memoContentIsReturnedAsText() throws Exception {
-        Integer id = createMemoAndGetId(aliceToken, "Wi-Fi", "パスワードは abc123");
-
-        getWithToken("/api/memos/" + id + "/content", aliceToken)
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
-                .andExpect(content().encoding("UTF-8"))
-                .andExpect(content().string("パスワードは abc123"));
     }
 
     @Test
@@ -143,9 +131,19 @@ class MemoTest {
                 .andReturn().getResponse().getContentAsString();
         Integer id = JsonPath.read(body, "$.id");
 
-        getWithToken("/api/memos/" + id + "/content", aliceToken)
+        getWithToken("/api/memos/" + id, aliceToken)
                 .andExpect(status().isOk())
-                .andExpect(content().string(""));
+                .andExpect(jsonPath("$.text").value(""));
+    }
+
+    @Test
+    @DisplayName("本文が空白だけでも、タイトルがあれば空の本文で保存する")
+    void blankTextIsSavedAsEmpty() throws Exception {
+        Integer id = createMemoAndGetId(aliceToken, "買い物", "   ");
+
+        getWithToken("/api/memos/" + id, aliceToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.text").value(""));
     }
 
     @Test
@@ -196,7 +194,7 @@ class MemoTest {
     }
 
     @Test
-    @DisplayName("一覧には自分のメモだけが出て、他人のメモは出ない")
+    @DisplayName("一覧には自分のメモだけが出て、他人のメモは出ない（本文は含めない）")
     void listShowsOnlyOwnMemos() throws Exception {
         Integer aliceMemoId = createMemoAndGetId(aliceToken, "アリスのメモ", "A");
         createMemoAndGetId(bobToken, "ボブのメモ", "B");
@@ -205,18 +203,33 @@ class MemoTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(aliceMemoId))
+                .andExpect(jsonPath("$[0].text").doesNotExist())
+                .andExpect(jsonPath("$[0].memoText").doesNotExist())
                 .andExpect(jsonPath("$[*].title", hasItem("アリスのメモ")))
                 .andExpect(jsonPath("$[*].title", not(hasItem("ボブのメモ"))));
     }
 
     @Test
-    @DisplayName("他人のメモは、取得・本文・削除のどれも 404 を返す（存在を知られないため）")
+    @DisplayName("一覧は、新しく作ったメモから順に並ぶ")
+    void listIsOrderedByNewestFirst() throws Exception {
+        Integer firstId = createMemoAndGetId(aliceToken, "1番目", "A");
+        Integer secondId = createMemoAndGetId(aliceToken, "2番目", "B");
+        Integer thirdId = createMemoAndGetId(aliceToken, "3番目", "C");
+
+        getWithToken("/api/memos", aliceToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].id").value(thirdId))
+                .andExpect(jsonPath("$[1].id").value(secondId))
+                .andExpect(jsonPath("$[2].id").value(firstId));
+    }
+
+    @Test
+    @DisplayName("他人のメモは、取得・削除のどちらも 404 を返す（存在を知られないため）")
     void otherUsersMemoReturns404() throws Exception {
         Integer aliceMemoId = createMemoAndGetId(aliceToken, "アリスのメモ", "秘密");
 
         getWithToken("/api/memos/" + aliceMemoId, bobToken)
-                .andExpect(status().isNotFound());
-        getWithToken("/api/memos/" + aliceMemoId + "/content", bobToken)
                 .andExpect(status().isNotFound());
         deleteWithToken("/api/memos/" + aliceMemoId, bobToken)
                 .andExpect(status().isNotFound());
