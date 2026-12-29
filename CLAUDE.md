@@ -22,9 +22,30 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
 ## 作業の分担（必ず守る）
 
-- **`src/main/java` 配下のファイルは、Claude は作成も編集もしません。** 作者に明示的に頼まれた場合も同じです。ここは作者（このリポジトリの開発者）が学習のために自分で書きます。Claude は説明、レビュー、チャット上でのコード例の提示までにとどめます
+- **`src/main/java` 配下のファイルは、Claude は作成も編集もしません。** 作者に明示的に頼まれた場合も同じです。ここは作者（このリポジトリの開発者）が学習のために自分で書きます。Claude は、下の「学習の進め方」に沿った説明、ヒント、レビューまでにとどめます
 - Claude が作成・編集してよいのは、テスト（`src/test/java`、`src/test/resources`）、`src/main/resources`（設定、`schema.sql`、画面）、`pom.xml`、ドキュメント、Heroku 用のファイルです
 - 進め方は「Claude が失敗するテストを書く → 作者が本番コードを書いて通す → Claude がレビューする」です
+
+## 学習の進め方
+
+この課題の目的は、何を実装する必要があるかも含めて、作者が自分で考えて書けるようになることです。Claude は答えを先回りして出しません。
+
+- 次の機能に進むときに Claude が伝えるのは、実現したい動き（URL、入出力の JSON、ステータスコード、エラーになる条件）と、テストが直接呼び出すクラス名・メソッド名（引数と戻り値も）だけです。テストが直接呼び出すものがなければ、「名前は自由」と伝えます
+- 必要なクラスや処理の一覧、書く順番、SQL は、先に示しません。作者に「何が必要だと思うか」を尋ね、答えに抜けや誤りがあれば、質問で気づけるようにします
+- 作者が詰まったときは、次の順に1段階ずつヒントを出します。次の段階に進むのは、作者が求めたときだけです
+  1. 考えるべき点を質問で示す
+  2. 使うクラスやアノテーションの名前、調べる場所を示す
+  3. 課題とは別の題材で、短いコード例を示す
+- そのまま写せる完成コードは、チャットにも書きません。作者が「答えを見せて」とはっきり頼んだときだけ、必要な部分に限って示します
+- レビューで問題を見つけたら、最初は間違いのある箇所（クラス名とメソッド名）と重さだけを伝えます。その中のどの行が、どのように間違っているかは言わず、作者に考えてもらいます。その後は、作者が求めたときだけ、次の順に1段階ずつ伝えます
+  1. 気づくための質問や、試してみる入力を示す（例:「他人のメモの ID を渡すとどうなりますか？」）
+  2. どこがどのように間違っていて、何が起きるかを説明する
+  3. 直し方のヒントを示す
+- 作者が考えを答えたら、合っているかどうかを伝えます。合っていなければ、答えは言わずに次の質問を出します
+- テストが失敗したときは、失敗メッセージのどこを見ればよいかと、関係する箇所（クラス名とメソッド名）だけを示し、原因は作者に考えてもらいます
+- セキュリティ上の問題は、セキュリティに関わることも最初に伝えます。直ったことを確認するまで、レビューを完了にしません。直った後に、なぜ危険だったかを説明します
+- スキルやサブエージェントでレビューした場合も、結果をそのまま見せず、上の順で伝えます
+- 文法、ライブラリの仕様、エラーメッセージの意味、環境構築についての質問には、遠回りせずに答えます
 
 ## 実装の決まり
 
@@ -36,20 +57,20 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 
 - 呼び出しは controller → service → repository → mapper の一方向で、層を飛ばしません。service から別の service は呼ばず、必要な repository を直接持ちます
 - 各層は、ひとつ下の層だけを `private final` のフィールドに持ち、コンストラクタで受け取ります。どの部品を使っているかがコードを見て一目でわかるように、コンストラクタは手で書きます。`@RequiredArgsConstructor` やフィールドへの `@Autowired` は使いません
-- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、共有トークンの生成・ハッシュ、共有リンクの期限判定に使う `Clock`、B2 に接続する `S3Client`）は `auth`、`security`、`config` のどれかに置き、必要なクラスがコンストラクタで受け取ります
+- 層に属さない部品（`PasswordEncoder`、`AuthenticationManager`、`UserDetailsService` の実装、JWT を扱う `JwtService`、現在時刻を扱う `Clock`、B2 に接続する `S3Client`）は `auth`、`security`、`config` のどれかに置き、必要なクラスがコンストラクタで受け取ります
 
 ### mapper・repository・service
 
 - `mapper` には `@Mapper` を付けたインターフェースを置きます。SQL は XML ファイルではなく、メソッドに `@Select`、`@Insert`、`@Update`、`@Delete` で書きます。`map-underscore-to-camel-case=true` で、`snake_case` のカラムを `camelCase` のフィールドに対応させます
 - `repository` には `@Repository` を付けたクラスを置き、mapper を呼び出します。ファイル本体の保存は例外で、`FileStorageRepository` が mapper の代わりに `S3Client` で B2 を操作します。インターフェースは作らず、テストでは `@MockitoBean` で差し替えます
-- mapper と repository のメソッド名は、「動詞 + 対象 + 条件」の順にします。動詞は `insert`・`select`・`update`・`delete` のどれかです（例: `insertUser`、`selectUserByMail`、`selectMemoByIdAndOwnerId`、`updateShareLinkRevokedByIdAndOwnerId`、`deleteFileByIdAndOwnerId`）。一覧（`List`）を返すメソッドは対象を複数形にします（例: `selectMemosByOwnerId`）。`selectExists〇〇By…` は `boolean` を返します（例: `selectExistsUserByMail`）。service・controller などのメソッド名と、DB ではなく B2 を操作する `FileStorageRepository`（`save`・`load`・`delete`）は、この決まりの対象外です
+- mapper と repository のメソッド名は、「動詞 + 対象 + 条件」の順にします。動詞は `insert`・`select`・`update`・`delete` のどれかです（例: `insertUser`、`selectUserByMail`、`selectMemoByIdAndOwnerId`）。一覧（`List`）を返すメソッドは対象を複数形にします（例: `selectMemosByOwnerId`）。`selectExists〇〇By…` は `boolean` を返します（例: `selectExistsUserByMail`）。service・controller などのメソッド名と、DB ではなく B2 を操作する `FileStorageRepository`（`save`・`load`・`delete`）は、この決まりの対象外です
 - `@Transactional` は service のメソッドに付けますが、そのメソッドで SQL を2件以上発行する場合だけにします（ループで同じ SQL を何度も発行する場合も含みます）。SQL が1件だけのメソッドには付けません
 
 ### controller
 
 - `@RestController` のクラスには、必ず `/api` で始まるパスの `@RequestMapping` を付けます（例: `@RequestMapping("/api/memos")`）
 - メソッドは `ResponseEntity` を返し、ステータスコードを明示します（例: `ResponseEntity.ok(...)`、`ResponseEntity.status(HttpStatus.CREATED).body(...)`、`ResponseEntity.noContent().build()`）。「見つからない」などのエラーは controller で返さず、service が例外を投げ、ハンドラが返します
-- 取得は `@GetMapping`、作成は `@PostMapping`、更新は `@PutMapping`、削除は `@DeleteMapping` を使います。共有リンクの無効化は、SQL は `@Update` ですが、エンドポイントは `@DeleteMapping` にします
+- 取得は `@GetMapping`、作成は `@PostMapping`、更新は `@PutMapping`、削除は `@DeleteMapping` を使います。共有リンクの無効化のエンドポイントも `@DeleteMapping` にします
 - ログイン中のユーザーは `@AuthenticationPrincipal CustomUserDetails currentUser` で受け取り、service には `currentUser.getId()` を渡します。ユーザー ID をリクエストの本文やパスから受け取りません
 
 ### 認証
@@ -77,7 +98,7 @@ Spring Boot 4.1.2、Java 17、Maven のプロジェクトです。
 - 独自の例外は、「何が、どうなったのか」がわかる名前にします（例: `MemoNotFoundException`、`DuplicateMailException`）。`NotFoundException` のように、対象がわからない名前は使いません。ハンドラの名前は「例外名 + `Handler`」です（例: `MemoNotFoundExceptionHandler`）
 - 他人のデータへのアクセスは「見つからない」（404）として扱います。データが存在することを知られないためです
 - ハンドラは `exception/handler` に置き、例外ごとに別のクラスにします。1つのクラスは、1つの例外だけを受け持ちます
-- ハンドラは `@RestControllerAdvice` で受け、`new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND)` のように、文言の文字列とステータスコードを返します。アップロードサイズ超過（`MaxUploadSizeExceededException`）は 413 です
+- ハンドラは `@RestControllerAdvice` で受け、`new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND)` のように、文言の文字列とステータスコードを返します。アップロードサイズ超過は 413 です
 - `Exception` をまとめて受け取る処理は書きません。予期しないエラーは Spring Boot の標準の動きに任せます
 
 ## コマンド
